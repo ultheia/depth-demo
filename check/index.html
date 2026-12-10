@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>tracker.js — test harness</title>
+<style>
+  html{background:#14262b;color:#d9e4df;font:13px/1.45 ui-monospace,Menlo,monospace}
+  body{margin:0;padding:12px 12px 80px}
+  h1{font-size:15px;margin:0 0 8px;font-weight:600}
+  button{font:inherit;color:#14262b;background:#e9ae50;border:0;border-radius:6px;padding:9px 12px;margin:0 6px 6px 0}
+  button.s{background:#97b9a9}
+  #row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+  canvas{background:#000;border-radius:4px}
+  pre{white-space:pre-wrap;word-break:break-word;margin:8px 0}
+  #pad{position:relative;width:180px;height:180px;border:1px solid #3d5a60;border-radius:4px}
+  #dot{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:#e9ae50;left:50%;top:50%;will-change:transform}
+  #pad:before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid #3d5a60}
+  #pad:after{content:"";position:absolute;top:50%;left:0;right:0;border-top:1px solid #3d5a60}
+</style></head><body>
+<h1>tracker.js test harness</h1>
+<div>
+  <button id="bReal">Start with real camera</button><button id="bStop" class="s">Stop</button><button id="bRec" class="s">Recenter</button>
+  <button id="bSyn" class="s">Run synthetic tests</button>
+</div>
+<div id="row">
+  <div id="pad"><div id="dot"></div></div>
+  <canvas id="scene" width="360" height="480" style="width:135px;height:180px"></canvas>
+</div>
+<pre id="live">idle</pre>
+<pre id="out"></pre>
+<script type="module">
+import * as TR from './tracker.js';
+const $ = id => document.getElementById(id), live = $('live'), outEl = $('out'), dot = $('dot');
+const D2R = Math.PI / 180, sleep = ms => new Promise(r => setTimeout(r, ms));
+const RESULT = window.RESULT = {}; window.TR = TR;
+const say = (k, v) => { RESULT[k] = v; outEl.textContent = Object.keys(RESULT).map(k => k + ': ' + JSON.stringify(RESULT[k])).join('\n'); };
+const r2 = (x, n = 2) => +(+x).toFixed(n);
+
+/* local copies of the runtime (needed in Claude's viewer, which blocks fetch() to CDNs); otherwise the module's CDN defaults */
+let LOCAL = {};
+try { const r = await fetch('./lrt/litert_wasm_internal.js', { method: 'HEAD' }); if (r.ok) LOCAL = { litertWasmUrl: new URL('./lrt/', location.href).href, modelUrl: new URL('./model.png', location.href).href }; } catch (_) {}
+const Q = new URLSearchParams(location.search);
+if (Q.get('backend')) LOCAL.backend = Q.get('backend');
+if (Q.get('mp')) { LOCAL.mediapipeUrl = new URL('./mp/vision_bundle.mjs', location.href).href; LOCAL.mediapipeWasmUrl = new URL('./mp/wasm', location.href).href; }
+
+/* ─────────────── live view (works with the real camera on a phone, and with the synthetic stream) ─────────────── */
+let lastPose = null, poseLog = null, poseCount = 0, rafOrder = { vfcAfterRaf: 0, n: 0 };
+function onPose(p) {
+  lastPose = p; poseCount++;
+  dot.style.transform = `translate(${(p.x / 120 * 90).toFixed(2)}px,${(-p.y / 120 * 90).toFixed(2)}px)`;
+  if (poseLog) poseLog.push([p.t, p.x, p.y, p.z, p.ax, p.ay, p.state, performance.now()]);
+}
+setInterval(() => {
+  const s = TR.getStatus(), p = lastPose;
+  live.textContent = `mode ${s.mode} | camera ${s.camera} | motion ${s.motion} | detector ${s.detector} | state ${s.state}${s.error ? '\nerror: ' + s.error : ''}
+pose mm  x ${p ? p.x.toFixed(1) : '-'}  y ${p ? p.y.toFixed(1) : '-'}  z ${p ? p.z.toFixed(0) : '-'}
+video ${s.video.width}x${s.video.height} @ ${s.video.fps.toFixed(1)} fps (settings ${s.video.requestedFps})  rVFC ${s.usingVideoFrameCallback}
+detect ms  mean ${s.detectMs.mean.toFixed(2)}  p50 ${s.detectMs.p50.toFixed(2)}  p95 ${s.detectMs.p95.toFixed(2)}  frames ${s.frames} misses ${s.misses}
+camera latency ${s.latency.cameraMs.toFixed(0)} ms (${s.latency.source})  captureTime ${isNaN(s.latency.captureTimeMs) ? 'n/a' : s.latency.captureTimeMs.toFixed(0)}
+gyro ${s.gyro.hz.toFixed(0)} Hz  ok ${s.gyro.ok}  corr ${s.gyro.corr.toFixed(2)}  gain ${(+s.gyro.gain).toFixed(2)}  lag ${(+s.gyro.lagMs).toFixed(0)} ms  energy ${s.gyro.energy.toExponential(1)}
+geometry ${s.geometry ? `angle ${s.geometry.angle} screen ${s.geometry.screenWidthMm.toFixed(1)}x${s.geometry.screenHeightMm.toFixed(1)} mm cam [${s.geometry.cameraMm.map(v => v.toFixed(1))}] fov ${s.geometry.fovLongDeg.toFixed(1)} ipdPx ${s.geometry.ipdPx.toFixed(1)}` : '-'}`;
+}, 250);
+$('bReal').addEventListener('click', () => { TR.startTracking(onPose, Object.assign({ onStatus: s => say('status', { mode: s.mode, camera: s.camera, motion: s.motion, detector: s.detector, error: s.error }) }, LOCAL)).then(s => say('started', { mode: s.mode, camera: s.camera, motion: s.motion, detector: s.detector, error: s.error })); });
+$('bStop').addEventListener('click', () => TR.stopTracking());
+$('bRec').addEventListener('click', () => TR.recenter());
+
+/* ─────────────── synthetic world: a virtual phone camera looking at a face image, plus a virtual gyroscope ─────────────── */
+const cv = $('scene'), cx = cv.getContext('2d'), VW = cv.width, VH = cv.height;
+const FOV = 72, F = (Math.max(VW, VH) / 2) / Math.tan(FOV * D2R / 2);             // focal length in px of the virtual camera
+const SCREEN = [65.1, 141.0], CAM = [0, SCREEN[1] / 2 - 5], IPD = 63;
+const EL = [264, 227.3], ER = [382, 221.0];                                        // pupil centres in face.jpg, marked by hand (±2 px)
+const MID = [(EL[0] + ER[0]) / 2, (EL[1] + ER[1]) / 2], IPD_SRC = Math.hypot(ER[0] - EL[0], ER[1] - EL[1]);
+const face = new Image(); face.src = './face.jpg'; await face.decode();
+const bg = document.createElement('canvas'); bg.width = VW; bg.height = VH;
+{ const b = bg.getContext('2d'), g = b.createLinearGradient(0, 0, VW, VH); g.addColorStop(0, '#6d7680'); g.addColorStop(1, '#3f4348'); b.fillStyle = g; b.fillRect(0, 0, VW, VH);
+  b.fillStyle = '#8a8f7a'; b.fillRect(20, 30, 90, 140); b.fillStyle = '#2c3138'; b.fillRect(250, 300, 110, 180); b.fillStyle = '#a39a86'; b.fillRect(200, 40, 120, 60); }
+const noiseTile = document.createElement('canvas'); noiseTile.width = noiseTile.height = 256;
+{ const n = noiseTile.getContext('2d'), im = n.createImageData(256, 256); for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255 | 0; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } n.putImageData(im, 0, 0); }
+
+const ss = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (6 * x - 15) + 10);
+const Rm = (a, b) => { const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b); return [[cb, 0, sb], [sa * sb, ca, -sa * cb], [-ca * sb, sa, ca * cb]]; };   // Rx(a)·Ry(b)
+const mulT = (M, p) => [M[0][0] * p[0] + M[1][0] * p[1] + M[2][0] * p[2], M[0][1] * p[0] + M[1][1] * p[1] + M[2][1] * p[2], M[0][2] * p[0] + M[1][2] * p[1] + M[2][2] * p[2]];
+const W = { scene: t => ({ P: [0, 0, 350], a: 0, b: 0, visible: true }), t0: 0, delay: 0, noise: 0.06, gyro: false, gyroSign: 1, fps: 30 };
+const sceneAt = t => W.scene(t - W.t0);
+function eyeAt(t) { const s = sceneAt(t); return mulT(Rm(s.a, s.b), s.P); }          // eye in the screen frame, mm (phone pivots about the screen centre)
+function omegaAt(t) { const e = 0.5, s0 = sceneAt(t - e), s1 = sceneAt(t + e), s = sceneAt(t), M0 = Rm(s0.a, s0.b), M1 = Rm(s1.a, s1.b), M = Rm(s.a, s.b);
+  const Wm = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) Wm[i][j] += M[k][i] * (M1[k][j] - M0[k][j]) / (2 * e / 1000);
+  return [Wm[2][1], Wm[0][2], Wm[1][0]]; }                                           // rad/s, body frame
+let drawN = 0;
+function draw(now) {
+  const t = now - W.delay, e = eyeAt(t), s = sceneAt(t);
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1; cx.drawImage(bg, 0, 0);
+  if (s.visible) {
+    const px = VW / 2 - (e[0] - CAM[0]) * F / e[2], py = VH / 2 - (e[1] - CAM[1]) * F / e[2], k = F * IPD / e[2] / IPD_SRC;
+    cx.setTransform(k, 0, 0, k, px - MID[0] * k, py - MID[1] * k); cx.drawImage(face, 0, 0);
+    cx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  if (W.noise) { cx.globalAlpha = W.noise; cx.drawImage(noiseTile, -(Math.random() * 100 | 0), -(Math.random() * 100 | 0), 512, 512); cx.drawImage(noiseTile, 156 + (Math.random() * 60 | 0), 180 + (Math.random() * 60 | 0), 300, 300); cx.globalAlpha = 1; }
+  drawN++;
+}
+let stream = null, pumpOn = false, gyroTimer = 0, rafN = 0;
+function startWorld() {
+  if (pumpOn) return; pumpOn = true;
+  draw(performance.now()); stream = cv.captureStream(60);
+  const loop = now => { if (!pumpOn) return; requestAnimationFrame(loop); rafN++; if (W.fps >= 60 || rafN % 2 === 0) draw(performance.now()); };
+  requestAnimationFrame(loop);
+  gyroTimer = setInterval(() => { if (!W.gyro) return; const w = omegaAt(performance.now() - (W.gyroDelay || 0)), k = W.gyroSign / D2R;
+    window.dispatchEvent(new DeviceMotionEvent('devicemotion', { rotationRate: { alpha: w[0] * k, beta: w[1] * k, gamma: w[2] / D2R }, interval: 16 })); }, 1000 / 60);
+}
+const BASE = () => Object.assign({ stream, fovLongDeg: FOV, screenWidthMm: SCREEN[0], screenHeightMm: SCREEN[1], cameraOffsetMm: CAM, ipdMm: IPD, calibrate: false }, LOCAL);
+let RAW = null;
+async function begin(opts, scene, world = {}) {
+  TR.stopTracking(); startWorld();
+  Object.assign(W, { delay: 0, noise: 0.06, gyro: false, gyroSign: 1, gyroDelay: 0, fps: 30 }, world); W.scene = scene; W.t0 = performance.now();
+  await sleep(120);
+  const st = await TR.startTracking(onPose, Object.assign(BASE(), opts));
+  const fu = TR._test.state.fusion, cam = fu.camera.bind(fu);
+  fu.camera = (t, u, v, z) => { if (RAW) RAW.push([t, u, v, z]); return cam(t, u, v, z); };
+  return st;
+}
+const stats = a => { const n = a.length, m = a.reduce((p, q) => p + q, 0) / n; return [m, Math.sqrt(a.reduce((p, q) => p + (q - m) * (q - m), 0) / n)]; };
+const detrendStd = (t, y) => { const n = t.length, mt = stats(t)[0], my = stats(y)[0]; let a = 0, b = 0; for (let i = 0; i < n; i++) { a += (t[i] - mt) * (y[i] - my); b += (t[i] - mt) ** 2; } const k = a / b; return Math.sqrt(y.reduce((p, q, i) => p + (q - my - k * (t[i] - mt)) ** 2, 0) / n); };
+/* delay (ms) by which the output trails the truth: argmin over τ of Σ (out(t) − truth(t − τ))² */
+function lagOf(log, col, truthFn) {
+  let best = 0, be = Infinity;
+  for (let tau = -80; tau <= 300; tau += 2) { let e = 0; for (const r of log) { const d = r[col] - truthFn(r[0] - tau); e += d * d; } if (e < be) { be = e; best = tau; } }
+  let e0 = 0; for (const r of log) { const d = r[col] - truthFn(r[0]); e0 += d * d; }
+  return { lagMs: best, rmsAtLag: Math.sqrt(be / log.length), rmsNow: Math.sqrt(e0 / log.length) };
+}
+
+const TESTS = {
+  /* 1. static geometry: known 3D eye positions → raw measurement (no filter) vs truth */
+  async geometry() {
+    const pts = []; for (const z of [250, 350, 500]) for (const [x, y] of [[0, 0], [-70, 10], [70, 10], [0, -40], [0, 100]]) pts.push([x, y, z]);
+    let cur = pts[0]; const st = await begin({}, () => ({ P: cur, a: 0, b: 0, visible: true }), { noise: 0.04 });
+    const rows = []; let worst = [0, 0, 0];
+    for (const p of pts) { cur = p; await sleep(350); RAW = []; await sleep(450); const R = RAW; RAW = null;
+      if (R.length < 4) { rows.push({ truth: p, fail: 'no detections ' + R.length }); continue; }
+      const mx = stats(R.map(r => r[1] * r[3])), my = stats(R.map(r => r[2] * r[3])), mz = stats(R.map(r => r[3]));
+      const e = [mx[0] - p[0], my[0] - p[1], mz[0] - p[2]]; worst = worst.map((w, i) => Math.max(w, Math.abs(e[i])));
+      rows.push({ truth: p, err: e.map(v => r2(v, 1)), sd: [r2(mx[1]), r2(my[1]), r2(mz[1])], n: R.length }); }
+    const s = TR.getStatus();
+    say('geometry', { detector: s.detector, worstAbsErrMm: worst.map(v => r2(v, 1)), rows });
+  },
+  /* 2. measurement noise with a slowly drifting face (sub-pixel motion), ROI on and off; also detection time */
+  async noise() {
+    const res = {};
+    for (const roi of [true, false]) {
+      await begin({ roi }, t => ({ P: [-12 + 6 * t / 1000, 5 + 2 * t / 1000, 350], a: 0, b: 0, visible: true }));
+      await sleep(900); RAW = []; await sleep(4000); const R = RAW; RAW = null; const s = TR.getStatus();
+      const tt = R.map(r => r[0]);
+      res[roi ? 'roi' : 'full'] = { n: R.length, sdU_mm_at350: r2(detrendStd(tt, R.map(r => r[1])) * 350, 3), sdV_mm_at350: r2(detrendStd(tt, R.map(r => r[2])) * 350, 3), sdZ_mm: r2(detrendStd(tt, R.map(r => r[3])), 2),
+        detectMs: { mean: r2(s.detectMs.mean), p50: r2(s.detectMs.p50), p95: r2(s.detectMs.p95), max: r2(s.detectMs.max) }, fps: r2(s.video.fps, 1), misses: s.misses, rvfc: s.usingVideoFrameCallback, rafDuringDetect: s.rafDuringDetect, captureTimeMs: r2(s.latency.captureTimeMs, 1) };
+    }
+    say('noise', res);
+  },
+  async kp() {
+    const res = {};
+    for (const rs of [1.6, 2.0, 2.3, 2.8]) {
+      await begin({ roiScale: rs }, t => ({ P: [-12 + 6 * t / 1000, 5 + 2 * t / 1000, 350], a: 0, b: 0, visible: true }));
+      await sleep(900); const S = TR._test.state; S.detLog = []; await sleep(4000); const R = S.detLog; S.detLog = null;
+      const tt = R.map(r => r[0]), X = f => detrendStd(tt, R.map(r => f(r[4].k.map((v, i) => i % 2 === 0 ? r[1] + v * r[3] : r[2] + v * r[3]), r))) * 63 / (F * 63 / 350);
+      res['roi' + rs] = { n: R.length, cropPx: R[R.length - 1][3], members: r2(stats(R.map(r => r[4].n))[0], 1), eyeMidX: r2(X(k => (k[4] + k[6]) / 2), 3), eyeMidY: r2(X(k => (k[5] + k[7]) / 2), 3), cent6X: r2(X(k => (k[4] + k[6] + k[8] + k[10] + k[12] + k[14]) / 6), 3), cent6Y: r2(X(k => (k[5] + k[7] + k[9] + k[11] + k[13] + k[15]) / 6), 3),
+        cent4X: r2(X(k => (k[4] + k[6] + k[8] + k[10]) / 4), 3), cent4Y: r2(X(k => (k[5] + k[7] + k[9] + k[11]) / 4), 3), boxX: r2(X(k => (k[0] + k[2]) / 2), 3), boxY: r2(X(k => (k[1] + k[3]) / 2), 3),
+        ipd: r2(X(k => Math.hypot(k[6] - k[4], k[7] - k[5])), 3), ear: r2(X(k => Math.hypot(k[14] - k[12], k[15] - k[13])), 3), boxW: r2(X(k => k[2] - k[0]), 3), spread: r2(X(k => { let mx = 0, my = 0; for (let i = 4; i < 16; i += 2) { mx += k[i] / 6; my += k[i + 1] / 6; } let q = 0; for (let i = 4; i < 16; i += 2) q += (k[i] - mx) ** 2 + (k[i + 1] - my) ** 2; return Math.sqrt(q / 6); }), 3), misses: TR.getStatus().misses };
+    }
+    say('kp', res);
+  },
+  /* 3. end-to-end latency: sinusoidal head translation; how far the output trails the truth, prediction off and on */
+  async latency() {
+    const res = {};
+    const truth = t => 45 * Math.sin(2 * Math.PI * 0.5 * (t - W.t0) / 1000);
+    for (const [name, o, w] of [['raw_noPredict_noFilter', { predict: false, minBandHz: 200, maxBandHz: 200, slewMs: 0.01, lateUpdate: false }, {}], ['raw_lateUpdate', { predict: false, minBandHz: 200, maxBandHz: 200, slewMs: 0.01 }, {}],
+      ['default', {}, {}], ['default_inject60ms_assumed', { measureLatency: false }, { delay: 60 }], ['default_inject60ms_told', { measureLatency: false, cameraLatencyMs: -1 }, { delay: 60 }]]) {
+      const oo = Object.assign({ displayLatencyMs: 0 }, o); let told = false;
+      if (oo.cameraLatencyMs === -1) { oo.cameraLatencyMs = (RESULT._pipe || 40) + 60; told = true; }
+      await begin(oo, t => ({ P: [45 * Math.sin(2 * Math.PI * 0.5 * t / 1000), 0, 350], a: 0, b: 0, visible: true }), w);
+      await sleep(1500); poseLog = []; await sleep(6000); const L = poseLog; poseLog = null;
+      const r = lagOf(L, 4, truth); const s = TR.getStatus();
+      res[name] = { lagMs: r.lagMs, rmsErrMm: r2(r.rmsNow), rmsAtBestLagMm: r2(r.rmsAtLag), poses: L.length, hz: r2(L.length / 6, 1), assumedCamLatency: r2(s.latency.cameraMs, 0), src: s.latency.source };
+      if (name === 'raw_lateUpdate') RESULT._pipe = r.lagMs;
+    }
+    say('latency', res);
+  },
+  /* 4. gyro fusion: the virtual phone tilts, a matching devicemotion stream is dispatched; with an injected camera delay */
+  async gyro() {
+    const res = {}, sc = t => ({ P: [0, 0, 350], a: 5 * D2R * Math.sin(2 * Math.PI * 0.45 * t / 1000 + 1), b: 8 * D2R * Math.sin(2 * Math.PI * 0.7 * t / 1000), visible: true });
+    for (const [name, o, w] of [['camera_only', { useGyro: false }, { gyro: true, delay: 50 }], ['camera+gyro', {}, { gyro: true, delay: 50 }], ['gyro_sign_inverted', {}, { gyro: true, delay: 50, gyroSign: -1 }]]) {
+      const st = await begin(Object.assign({ displayLatencyMs: 0 }, o), sc, w);
+      await sleep(4000); poseLog = []; await sleep(6000); const L = poseLog; poseLog = null;
+      let se = 0, mx = 0; for (const r of L) { const e = eyeAt(r[0]), d = Math.hypot(r[4] - e[0], r[5] - e[1]); se += d * d; if (d > mx) mx = d; }
+      const s = TR.getStatus();
+      res[name] = { mode: s.mode, motion: s.motion, rmsErrMm: r2(Math.sqrt(se / L.length)), maxErrMm: r2(mx, 1), gyroOk: s.gyro.ok, corr: r2(s.gyro.corr), gain: r2(s.gyro.gain), xcorrLagMs: r2(s.gyro.lagMs, 0), camLatencyUsed: r2(s.latency.cameraMs, 0), src: s.latency.source, gyroHz: r2(s.gyro.hz, 0) };
+    }
+    say('gyro', res);
+  },
+  /* 5. neutral calibration, recenter, face lost → coast → ease to neutral → re-acquire */
+  async lifecycle() {
+    const res = {}; let P = [25, 60, 350], vis = true;
+    await begin({ calibrate: true }, () => ({ P, a: 0, b: 0, visible: vis }));
+    poseLog = []; await sleep(1600);
+    const s1 = TR.getStatus(), p1 = lastPose; res.afterCalibration = { hasNeutral: s1.hasNeutral, x: r2(p1.x), y: r2(p1.y), z: r2(p1.z, 0), state: p1.state, firstStates: [...new Set(poseLog.map(r => r[6]))] };
+    P = [75, 60, 350]; await sleep(1200); res.moved50mmRight = { x: r2(lastPose.x), y: r2(lastPose.y) };
+    TR.recenter(); await sleep(60); const pr = lastPose; await sleep(1100); res.afterRecenter = { x60ms: r2(pr.x), x: r2(lastPose.x), y: r2(lastPose.y), state: lastPose.state };
+    P = [25, 60, 350]; await sleep(1000); res.back = { x: r2(lastPose.x) };
+    poseLog = []; vis = false; const tl = performance.now(); await sleep(3600);
+    const L = poseLog; poseLog = null; const at = ms => { const r = L.find(r => r[7] - tl >= ms) || L[L.length - 1]; return [r2(r[1]), r[6]]; };
+    let maxStep = 0; for (let i = 1; i < L.length; i++) maxStep = Math.max(maxStep, Math.abs(L[i][1] - L[i - 1][1]));
+    res.lost = { at200: at(200), at600: at(600), at1100: at(1100), at1500: at(1500), at1800: at(1800), at2400: at(2400), at3500: at(3500), maxStepPerFrameMm: r2(maxStep) };
+    poseLog = []; vis = true; await sleep(900); const L2 = poseLog; poseLog = null; maxStep = 0; for (let i = 1; i < L2.length; i++) maxStep = Math.max(maxStep, Math.abs(L2[i][1] - L2[i - 1][1]));
+    res.reacquired = { x: r2(lastPose.x), state: lastPose.state, maxStepPerFrameMm: r2(maxStep) };
+    say('lifecycle', res);
+  },
+  /* 6. no camera at all (the viewer): clean fallback */
+  async fallback() {
+    TR.stopTracking(); let calls = 0, last = null; W.gyro = false;
+    const t0 = performance.now(), st = await TR.startTracking(p => { calls++; last = p; }, Object.assign({}, LOCAL));
+    const el = performance.now() - t0; await sleep(400); const c1 = calls; await sleep(600);
+    const res = { status: { mode: st.mode, camera: st.camera, motion: st.motion, error: st.error }, resolvedAfterMs: r2(el, 0), poseCalls: c1, callsLater: calls, lastPose: last && { x: last.x, y: last.y, z: last.z, state: last.state } };
+    TR.stopTracking();
+    // gyro only (camera refused, motion available)
+    startWorld(); W.gyro = true; W.gyroSign = 1; W.t0 = performance.now(); W.scene = t => ({ P: [0, 0, 350], a: 0, b: 10 * D2R * ss(t / 400), visible: true });
+    let peak = 0; const st2p = TR.startTracking(p => { calls++; last = p; if (Math.abs(p.x) > Math.abs(peak)) peak = p.x; }, Object.assign({}, LOCAL));
+    const st2 = await st2p; await sleep(700); const mid = last && r2(last.x, 1); await sleep(6000);
+    res.gyroOnly = { mode: TR.getStatus().mode, motion: TR.getStatus().motion, expectedPeakMm: r2(-350 * Math.tan(10 * D2R), 1), peakMm: r2(peak, 1), at700ms: mid, after6s: last && r2(last.x, 1), state: last && last.state };
+    TR.stopTracking(); W.gyro = false;
+    say('fallback', res);
+  },
+  /* leave tracking running on a moving face (for frame-time measurements from outside) */
+  async hold() { await begin({}, t => ({ P: [40 * Math.sin(2 * Math.PI * 0.4 * t / 1000), 0, 350], a: 0, b: 6 * D2R * Math.sin(2 * Math.PI * 0.6 * t / 1000), visible: true }), { gyro: true }); await sleep(600000); },
+  /* 7. ordering of requestVideoFrameCallback vs requestAnimationFrame inside one frame, and whether inference finishes before paint */
+  async order() {
+    await begin({}, () => ({ P: [0, 0, 350], a: 0, b: 0, visible: true }));
+    const v = document.querySelector('video'); let rafTs = -1, same = 0, n = 0, rafBefore = 0;
+    const r = ts => { rafTs = ts; if (n < 60) requestAnimationFrame(r); };
+    requestAnimationFrame(r);
+    const dl = [], pl = [];
+    const f = now => { n++; dl.push(now - rafTs); pl.push(performance.now() - rafTs); if (now === rafTs) { same++; rafBefore++; } if (n < 60) v.requestVideoFrameCallback(f); };
+    v.requestVideoFrameCallback(f);
+    await sleep(2500);
+    dl.sort((a, b) => a - b); pl.sort((a, b) => a - b);
+    say('order', { videoCallbacks: n, sameFrameAsRaf_rafRanFirst: same, vfcNowMinusRafTs: [dl[0], dl[dl.length >> 1], dl[dl.length - 1]].map(v => r2(v)), perfNowMinusRafTs: [pl[0], pl[pl.length >> 1], pl[pl.length - 1]].map(v => r2(v)) });
+  },
+};
+window.runTests = async names => { for (const n of names) { try { await TESTS[n](); } catch (e) { say(n, { error: String(e && e.stack || e).slice(0, 400) }); } } TR.stopTracking(); say('done', names); };
+$('bSyn').addEventListener('click', () => window.runTests(Object.keys(TESTS)));
+if (Q.get('run')) window.runTests(Q.get('run').split(','));
+</script>
+</body></html>

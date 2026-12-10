@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="claude:search" content="A demo of the character-sheets app in the petrol dusk palette with a hand-placed layout, where the front camera tracks your eyes so objects show real thickness and depth. Tap Track my eyes; inside Claude it shows a preview orbit instead.">
-<title>Character sheets</title>
+<title>Character sheets – depth demo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
 <style>
@@ -1243,11 +1243,11 @@ function bookLoop(t){TL.raf=0;const el=document.querySelector('.bk3d');if(!el)re
   TL.raf=requestAnimationFrame(bookLoop)}
 addEventListener('scroll',()=>{if(TL.sleep){TL.sleep=false;bookWake()}},{passive:true});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&TL.sleep){TL.sleep=false;bookWake()}});
 function bookWake(){if(!TL.raf)TL.raf=requestAnimationFrame(bookLoop)}
-function aimBook(y,x,src){TL.ty=Math.max(-70,Math.min(75,y));TL.tx=Math.max(-25,Math.min(30,x));TL.src=src||'';TL.last=performance.now();bookWake()}
-function onOrient(e){if(e.gamma==null||TL.drag)return;if(!TL.base)TL.base={b:e.beta,g:e.gamma};
+function aimBook(y,x,src){if(document.documentElement.classList.contains('dz')){y=REST.y;x=REST.x;src=''}TL.ty=Math.max(-70,Math.min(75,y));TL.tx=Math.max(-25,Math.min(30,x));TL.src=src||'';TL.last=performance.now();bookWake()}
+function onOrient(e){if(e.gamma==null||TL.drag||document.documentElement.classList.contains('dz'))return;if(!TL.base)TL.base={b:e.beta,g:e.gamma};
   aimBook(REST.y-(e.gamma-TL.base.g)*1.3,REST.x+(e.beta-TL.base.b)*.9,'gyro');const h=$('.bktilt');if(h)h.hidden=true}
 let orientOn=false;
-function startOrient(ask){if(orientOn)return;const D=window.DeviceOrientationEvent;if(!D)return;
+function startOrient(ask){if(orientOn||document.documentElement.classList.contains('dz'))return;const D=window.DeviceOrientationEvent;if(!D)return;
   const go=()=>{orientOn=true;TL.base=null;addEventListener('deviceorientation',onOrient)};
   if(typeof D.requestPermission==='function'){if(!ask)return;D.requestPermission().then(r=>{if(r==='granted')go();else toast('Motion access was declined. You can still turn the book with your finger.')}).catch(()=>toast('Motion isn’t available on this page. Turn the book with your finger.'))}else go()}
 /* ================= THE BOOK =================
@@ -1495,7 +1495,7 @@ const paraOf=t=>stripM(t).split(/\n\s*\n|\n/).map(x=>x.trim()).filter(Boolean);
 function weave(t){const out=[];String(t||'').split(/\n\s*\n|\n/).forEach(line=>{const nums=[];line.replace(PLRE,(_,d)=>{const k=+d;if(k>=1&&k<=12&&!nums.includes(k))nums.push(k);return''});
   const tx=line.replace(PLRE,'').trim();if(tx)out.push({p:tx});if(nums.length){const last=out[out.length-1];if(last&&last.pl&&!tx)nums.forEach(k=>{if(!last.pl.includes(k))last.pl.push(k)});else out.push({pl:nums})}});return out}
 function bookCover(c,A){const a=albumsOf(c).find(x=>x.id===A);if(a&&a.cover&&(c.sets||[]).some(z=>z.cells&&z.cells.includes(a.cover)))return a.cover;const pg=pagesOf(c,A);if(!pg.length)return null;const f=framesOf(c,pg[0],0)[0];if(f)return f.r;const s=setsOf(c,pg[0]).find(firstPic);return s?firstPic(s):null}
-function tiltHint(){const D=window.DeviceOrientationEvent;return D&&typeof D.requestPermission==='function'&&!orientOn&&matchMedia('(pointer:coarse)').matches?'<button class="bktilt" type="button">Tap to tilt with your phone</button>':''}
+function tiltHint(){const D=window.DeviceOrientationEvent;return !document.documentElement.classList.contains('dz')&&D&&typeof D.requestPermission==='function'&&!orientOn&&matchMedia('(pointer:coarse)').matches?'<button class="bktilt" type="button">Tap to tilt with your phone</button>':''}
 function bookHero(c,a,isS){
   const A=a.id,pg=pagesOf(c,A),cv=bookCover(c,A),au=c.kind==='book'?'':(c.name||''),w=pg.reduce((n,p)=>n+wc(c.ctext&&c.ctext[p]),0),v=(a.story||'').trim(),pl=pg.reduce((n,p)=>n+Array.from({length:12},(_,i)=>framesOf(c,p,i).length?1:0).reduce((x,y)=>x+y,0),0);
   return `<section class="bkh2">${cv?`<div class="bkbg" aria-hidden="true"><img ${it(cv)} alt=""></div>`:''}<div class="bkov" aria-hidden="true"></div>
@@ -3195,18 +3195,54 @@ html body #rd::before{z-index:0!important}html body #rd>*{position:relative;z-in
 }
 </style>
 <style id="live-depth">
-/* REAL DEPTH, not sliding layers. The table is the plane of the glass and never moves.
-   Each object's foot stays where it lies; its top shifts against your head by an amount set by its height (--t),
-   and the side walls on your side come into view. Cast shadows stay on the table. The book turns as a real block. */
-html{--hx:0;--hy:0;--vx:1;--vy:1;--px:0;--py:0}
-html body .pill.solid{--t:6}html body :is(.pill:not(.solid),.rnd,.ico,.mv,.rdsp,.chm,.ar,.vn){--t:5}
-html body :is(.at:not(.add)){--t:4}html body .seg button.on{--t:3}
-html body :is(.gh h3,.lower h3,.chlh h3,.refh h3,.hint,.danger,.pr>summary,.rbox>summary,.chct,.ch .cn,.pst,.lock-note){--t:3}
-html body :is(#notes,.pp,.chex,.bki2,.hero>div:first-child){--t:5}
-html body :is(.wall .cell .sl,.chpl,.av,.frow .fs){--t:2}
-html body :is(.pill,.rnd,.ico,.mv,.chm,.ar,.at:not(.add),.seg button.on,.gh h3,.lower h3,.chlh h3,.refh h3,.hint,.danger,.pr>summary,.rbox>summary,.chct,.ch .cn,.pst,#notes,.pp,.chex,.bki2,.hero>div:first-child,.wall .cell .sl,.chpl,.av){
-  transform:translate(calc(var(--px) * var(--t) * -1px),calc(var(--py) * var(--t) * -1px));will-change:transform}
-html body .bkh2 .bkc .bkstage{transform:perspective(620px) rotateY(calc(var(--hx) * -16deg)) rotateX(calc(var(--hy) * 11deg))!important}
+/* HEAD-COUPLED THICKNESS, compositor only.
+   The table is the screen. An object's FOOT and the shadow the lamp throws from it are fixed to the table and are painted once.
+   Its TOP (face + everything printed or standing on it) is the element itself; it slides against the eye by height x eye-direction.
+   The side wall is simply the part of the foot the top no longer covers, so it is exact for every eye position and costs no painting:
+   per frame only two transforms change per object (top: the element; foot: its ::before), both on the compositor.
+   --dzx/--dzy are registered, non-inherited lengths set on each visible object only, so style is recalculated for those few elements. */
+@property --dzx{syntax:'<length>';inherits:false;initial-value:0px}
+@property --dzy{syntax:'<length>';inherits:false;initial-value:0px}
+@property --bkx{syntax:'<number>';inherits:false;initial-value:0}
+@property --bky{syntax:'<number>';inherits:false;initial-value:0}
+html.dz{--vx:0;--vy:0;--px:0;--py:0}
+html.dz .dzl{will-change:transform}
+html.dz .dzl::before{will-change:transform}
+html.dz body .pill.solid,html.dz body .at.on,html.dz body .at:not(.add):not(.on),html.dz body .seg button.on,html.dz body .pill:not(.solid),html.dz body .rnd,html.dz body .ico,html.dz body .mv,html.dz body .chm,html.dz body .ar,html.dz body .vn,html.dz body .gh h3,html.dz body .lower h3,html.dz body .chlh h3,html.dz body .refh h3,html.dz body .hint,html.dz body button.danger:not(.shi),html.dz body .pr>summary,html.dz body .rbox>summary,html.dz body .chct,html.dz body .pst,html.dz body .ch .cn,html.dz body .chex,html.dz body .bki2,html.dz body .hero>div:first-child,html.dz body #notes,html.dz body .pp,html.dz body .wall .cell .sl:not(.empty),html.dz body .chpl,html.dz body .av{transition-property:translate,rotate!important}
+html.dz body .pill.solid{background:none!important;box-shadow:none!important;transform:translate(calc(6px + var(--dzx)),calc(6px + var(--dzy)))!important}
+html.dz body .pill.solid::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#fbd88c 0%,#f0b65c 50%,#e08848 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.42),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .pill.solid::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#d9924f 30%,#b8653f 62%);box-shadow:inset 0 0 0 1px #6e2f2c,0.5px 1.0px 1.5px rgba(6,20,30,0.72),3.4px 6.5px 6px rgba(6,20,30,0.48),9.2px 18.2px 16px rgba(6,20,30,0.28);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .at.on{background:none!important;box-shadow:none!important;transform:translate(calc(4px + var(--dzx)),calc(4px + var(--dzy)))!important}
+html.dz body .at.on::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#fbd88c 0%,#f0b65c 50%,#e08848 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.42),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .at.on::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#d9924f 30%,#b8653f 62%);box-shadow:inset 0 0 0 1px #6e2f2c,0.5px 1.0px 1.5px rgba(6,20,30,0.7),2.4px 4.5px 4px rgba(6,20,30,0.45),6.5px 12.7px 11px rgba(6,20,30,0.25);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .at:not(.add):not(.on){background:none!important;box-shadow:none!important;transform:translate(calc(4px + var(--dzx)),calc(4px + var(--dzy)))!important}
+html.dz body .at:not(.add):not(.on)::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#fbf6ee,#e9e0d2 55%,#d8cdbc);box-shadow:inset 1px 1px 0 rgba(255,244,226,.38),inset -1.5px -1.5px 2px rgba(0,0,0,.14)}
+html.dz body .at:not(.add):not(.on)::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#c9bda8 30%,#a09481 62%);box-shadow:inset 0 0 0 1px #6f6352,1px 2px 2px rgba(8,3,0,.7),2.9px 5.5px 5.6px rgba(8,3,0,.55),7.6px 14.6px 14px rgba(8,3,0,.3);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .seg button.on{background:none!important;box-shadow:none!important;transform:translate(calc(3px + var(--dzx)),calc(3px + var(--dzy)))!important}
+html.dz body .seg button.on::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#fbd88c 0%,#f0b65c 50%,#e08848 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.42),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .seg button.on::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#d9924f 30%,#b8653f 62%);box-shadow:inset 0 0 0 1px #6e2f2c,0.5px 1.0px 1.5px rgba(6,20,30,0.7),1.7px 3.2px 3px rgba(6,20,30,0.45),4.6px 9.1px 8px rgba(6,20,30,0.2);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .pill:not(.solid),html.dz body .rnd,html.dz body .ico,html.dz body .mv,html.dz body .chm,html.dz body .ar,html.dz body .vn{background:none!important;box-shadow:none!important;transform:translate(calc(5px + var(--dzx)),calc(5px + var(--dzy)))!important}
+html.dz body .pill:not(.solid)::after,html.dz body .rnd::after,html.dz body .ico::after,html.dz body .mv::after,html.dz body .chm::after,html.dz body .ar::after,html.dz body .vn::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#a8506f 0%,#8a3e5a 52%,#6a2e48 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.42),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .pill:not(.solid)::before,html.dz body .rnd::before,html.dz body .ico::before,html.dz body .mv::before,html.dz body .chm::before,html.dz body .ar::before,html.dz body .vn::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#743252 30%,#4e1f36 62%);box-shadow:inset 0 0 0 1px #2c0f1e,0.5px 1.0px 1.5px rgba(6,20,30,0.72),3.4px 6.5px 6px rgba(6,20,30,0.48),9.2px 18.2px 16px rgba(6,20,30,0.28);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .gh h3,html.dz body .lower h3,html.dz body .chlh h3,html.dz body .refh h3,html.dz body .hint,html.dz body button.danger:not(.shi),html.dz body .pr>summary,html.dz body .rbox>summary,html.dz body .chct,html.dz body .pst{background:none!important;box-shadow:none!important;transform:translate(calc(3px + var(--dzx)),calc(3px + var(--dzy)))!important}
+html.dz body .gh h3::after,html.dz body .lower h3::after,html.dz body .chlh h3::after,html.dz body .refh h3::after,html.dz body .hint::after,html.dz body button.danger:not(.shi)::after,html.dz body .pr>summary::after,html.dz body .rbox>summary::after,html.dz body .chct::after,html.dz body .pst::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#6a5276 0%,#59425f 55%,#47344d 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.3),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .gh h3::before,html.dz body .lower h3::before,html.dz body .chlh h3::before,html.dz body .refh h3::before,html.dz body .hint::before,html.dz body button.danger:not(.shi)::before,html.dz body .pr>summary::before,html.dz body .rbox>summary::before,html.dz body .chct::before,html.dz body .pst::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#4c3a55 30%,#352638 62%);box-shadow:inset 0 0 0 1px #1d141f,0.5px 1.0px 1.5px rgba(6,20,30,0.7),2.0px 3.9px 4px rgba(6,20,30,0.45),5.5px 10.9px 10px rgba(6,20,30,0.25);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .ch .cn{background:none!important;box-shadow:none!important;transform:translate(calc(2px + var(--dzx)),calc(2px + var(--dzy)))!important}
+html.dz body .ch .cn::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(140deg,#6a5276 0%,#59425f 55%,#47344d 100%);box-shadow:inset 1px 1px 0 rgba(255,206,140,0.28),inset -1px -1px 1px rgba(6,20,30,.16)}
+html.dz body .ch .cn::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;background:linear-gradient(140deg,#4c3a55 30%,#352638 62%);box-shadow:inset 0 0 0 1px #1d141f,0.5px 1.0px 1.5px rgba(6,20,30,0.65),1.5px 2.9px 3px rgba(6,20,30,0.4),4.2px 8.2px 7px rgba(6,20,30,0.2);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body .chex,html.dz body .bki2,html.dz body .hero>div:first-child{background:none!important;box-shadow:none!important;transform:translate(calc(5px + var(--dzx)),calc(5px + var(--dzy)))!important}
+html.dz body .chex::after,html.dz body .bki2::after,html.dz body .hero>div:first-child::after{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(118deg,transparent 0%,rgba(255,206,140,.07) 9%,rgba(255,206,140,.02) 22%,transparent 34%),linear-gradient(180deg,rgba(151,185,169,.16),rgba(120,170,160,.08));box-shadow:inset 1px 1px 0 rgba(255,206,140,.78),inset -1px -1px 0 rgba(151,205,180,.6),inset 0 0 0 100vmax rgba(151,185,169,.10)}
+html.dz body .chex::before,html.dz body .bki2::before,html.dz body .hero>div:first-child::before{--dzx:inherit;--dzy:inherit;content:""!important;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-2;box-shadow:inset 0 0 0 1px rgba(200,240,220,.3),6px 10px 5px -3px rgba(255,236,170,.75),5px 11px 16px rgba(6,20,30,.4);transform:translate3d(calc(var(--dzx) * -1),calc(var(--dzy) * -1),0)}
+html.dz body #notes,html.dz body .pp{transform:translate(calc(5px + var(--dzx)),calc(5px + var(--dzy)))!important;box-shadow:inset 1px 1px 0 rgba(255,206,140,.78),inset -1px -1px 0 rgba(151,205,180,.6),inset 0 0 0 100vmax rgba(151,185,169,.10),calc(var(--dzx) * -1) calc(var(--dzy) * -1) 0 rgba(200,240,220,.3),calc(6px - var(--dzx)) calc(10px - var(--dzy)) 5px -3px rgba(255,236,170,.75),calc(5px - var(--dzx)) calc(11px - var(--dzy)) 16px rgba(6,20,30,.4)!important}
+html.dz body .wall .cell .sl:not(.empty),html.dz body .chpl,html.dz body .av{transform:translate(calc(2px + var(--dzx)),calc(2px + var(--dzy)))!important;box-shadow:calc(var(--dzx) * -.5) calc(var(--dzy) * -.5) 0 #eac49a,calc(var(--dzx) * -1) calc(var(--dzy) * -1) 0 #b87a62,calc(0.5px - var(--dzx)) calc(1.0px - var(--dzy)) 1.5px rgba(6,20,30,0.7),calc(3.0px - var(--dzx)) calc(5.9px - var(--dzy)) 5px rgba(6,20,30,0.48),calc(8.3px - var(--dzx)) calc(16.4px - var(--dzy)) 14px rgba(6,20,30,0.3)!important}
+html.dz body .av{box-shadow:calc(var(--dzx) * -.5) calc(var(--dzy) * -.5) 0 #eac49a,calc(var(--dzx) * -1) calc(var(--dzy) * -1) 0 #b87a62,calc(0.5px - var(--dzx)) calc(1.0px - var(--dzy)) 1.5px rgba(6,20,30,0.72),calc(2.0px - var(--dzx)) calc(3.9px - var(--dzy)) 4px rgba(6,20,30,0.48),calc(5.5px - var(--dzx)) calc(10.9px - var(--dzy)) 10px rgba(6,20,30,0.28)!important}
+/* the book: a solid block standing on the table, seen by oblique projection (a shear about its underside), no perspective, no tilt of its own */
+html.dz body .bkh2 .bkc{perspective:none!important}
+html.dz body .bkh2 .bkc .bkstage:not(.opening){transform:none!important}
+html.dz body .bkh2 .bk3d:not(.dzt){transition:none!important}
+html.dz body .bkh2 .bk3d.dzt{transition:transform .3s cubic-bezier(.3,.7,.2,1)!important}
+html.dz body .bkh2 .bk3d{transform:translate3d(calc(var(--bkx) * var(--d) / 2),calc(var(--bky) * var(--d) / 2),0) matrix3d(1,0,0,0,0,1,0,0,var(--bkx),var(--bky),1,0,0,0,0,1)!important}
+html.dz .bktilt{display:none!important}
 .eyeBtn{position:fixed;left:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:9px;height:46px;padding:0 16px 0 12px;border:0;border-radius:23px;
   font:600 14px/1 "Inter Tight",system-ui,sans-serif;color:#2a1c2e;background:linear-gradient(140deg,#fbd88c,#f0b65c 55%,#e08848);
   box-shadow:inset 1px 1px 0 rgba(255,236,190,.8),1px 1px 0 #b8653f,2px 2px 0 #b8653f,3px 3px 0 #6e2f2c,5px 7px 6px rgba(6,20,30,.55),12px 18px 22px rgba(6,20,30,.35)}
@@ -3215,75 +3251,87 @@ html body .bkh2 .bkc .bkstage{transform:perspective(620px) rotateY(calc(var(--hx
 .eyeNote{position:fixed;left:14px;right:14px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:60;max-width:360px;padding:10px 13px;border-radius:6px;font:500 13px/1.4 "Inter Tight",system-ui,sans-serif;
   color:#fbe8c6;background:linear-gradient(140deg,#155a82,#0b4468);box-shadow:1px 1px 0 #072d48,2px 2px 0 #031726,6px 9px 12px rgba(6,20,30,.5)}
 .eyeNote[hidden]{display:none}
-.eyeDot{position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:56px;height:42px;border-radius:5px;background:#0a2c3e;box-shadow:inset 2px 3px 5px rgba(0,0,0,.6)}
-.eyeDot b{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#e9ae50;left:50%;top:50%}
+.eyeDot{position:fixed;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;width:56px;height:42px;border-radius:5px;background:#0a2c3e;box-shadow:inset 2px 3px 5px rgba(0,0,0,.6);contain:strict}
+.eyeDot b{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#e9ae50;left:50%;top:50%;will-change:transform}
 .eyeDot[hidden]{display:none}
 </style>
 <button class="eyeBtn" id="eyeBtn" type="button"><i></i><span>Track my eyes</span></button>
 <div class="eyeNote" id="eyeNote" hidden></div>
 <div class="eyeDot" id="eyeDot" hidden aria-hidden="true"><b></b></div>
-<script type="module" id="live-depth-js">
-/* Head-coupled perspective, camera + gyroscope fused.
-   Camera: where your eyes are relative to the screen (true, ~30 fps, slightly late).
-   Gyroscope: how fast the phone is turning (instant, ~100 Hz, drifts). The gyro moves the view at once; each camera frame pulls it to the truth.
-   Neutral (straight on) is learned from your first second of tracking: there the scene is flat-on and no side walls show.
-   Nothing is shown, stored or sent. */
-const V='0.10.21',btn=document.getElementById('eyeBtn'),note=document.getElementById('eyeNote'),dot=document.getElementById('eyeDot'),dotB=dot.querySelector('b'),H=document.documentElement.style,K=1.6;
-let stream=null,video=null,lm=null,on=false,orbit=0,sx=0,sy=0,tx=0,ty=0,base=1,baseT=1,raf=0;
-/* One-Euro filter: steady when your head is still, no lag when it moves */
-const OE=(minC=1.4,beta=.7,dC=1)=>{let x=null,dx=0,t=0;return(v,tn)=>{if(x===null){x=v;t=tn;return v}const dt=Math.max(.001,(tn-t)/1000);t=tn;const a=c=>{const r=2*Math.PI*c*dt;return r/(r+1)};dx+=a(dC)*((v-x)/dt-dx);x+=a(minC+beta*Math.abs(dx))*(v-x);return x}};
-let fX=OE(),fY=OE();
-const say=t=>{note.textContent=t;note.hidden=!t;clearTimeout(say.t);if(t)say.t=setTimeout(()=>note.hidden=true,7000)};
-const clamp=(v,m)=>Math.max(-m,Math.min(m,v));
-const bookRest=flat=>{try{if(!bookRest.o)bookRest.o={y:REST.y,x:REST.x};REST.y=flat?0:bookRest.o.y;REST.x=flat?0:bookRest.o.x;if(typeof bookWake==='function')bookWake()}catch(_){}};
-function paint(){raf=0;sx=tx;sy=ty;base+=(baseT-base)*.12;
-  H.setProperty('--hx',sx.toFixed(3));H.setProperty('--hy',sy.toFixed(3));H.setProperty('--px',(sx*K).toFixed(3));H.setProperty('--py',(sy*K).toFixed(3));
-  H.setProperty('--vx',(base+sx*K).toFixed(3));H.setProperty('--vy',(base+sy*K).toFixed(3));
-  dotB.style.left=(50+sx*40)+'%';dotB.style.top=(50+sy*40)+'%';
-  if(Math.abs(baseT-base)>.002)raf=requestAnimationFrame(paint)}
-const kick=()=>{if(!raf)raf=requestAnimationFrame(paint)};
-const aim=(x,y)=>{tx=clamp(x,1.2);ty=clamp(y,1.2);kick()};
-/* ---- gyroscope: integrates turning between camera frames; its direction per axis is learned against the camera ---- */
-const G={on:false,last:0,dx:0,dy:0,cx:0,cy:0,sgx:0,sgy:0,DEG:22};
-function onMotion(e){const r=e.rotationRate;if(!r||!(on||orbit===2))return;const n=performance.now(),dt=G.last?Math.min(.05,(n-G.last)/1000):0;G.last=n;if(!dt)return;
-  const gx=(r.beta||0)*dt/G.DEG,gy=(r.alpha||0)*dt/G.DEG;   /* turning about the phone's long axis moves you left/right; about its short axis, up/down */
-  G.dx+=gx;G.dy+=gy;if(G.sgx)tx=clamp(tx+G.sgx*gx,1.2);if(G.sgy)ty=clamp(ty+G.sgy*gy,1.2);if(G.sgx||G.sgy)kick()}
-async function askMotion(){try{const DM=window.DeviceMotionEvent;if(DM&&typeof DM.requestPermission==='function'){if(await DM.requestPermission()!=='granted')return}if(!G.on){addEventListener('devicemotion',onMotion);G.on=true}}catch(_){}}
-function startOrbit(){orbit=1;baseT=0;bookRest(true);btn.classList.add('on');btn.querySelector('span').textContent='Stop preview';dot.hidden=false;const t0=performance.now();
-  const go=n=>{if(!orbit)return;const t=(n-t0)/1000,f=Math.min(1,t/1.5);aim(Math.sin(t*.8)*.9*f,Math.sin(t*1.1)*.5*f);requestAnimationFrame(go)};requestAnimationFrame(go)}
-function stopAll(){orbit=0;on=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(video){video.srcObject=null;video.remove();video=null}
-  btn.classList.remove('on');btn.querySelector('span').textContent='Track my eyes';dot.hidden=true;baseT=1;bookRest(false);aim(0,0)}
-let N=null,cal=[];   /* neutral eye position, learned */
-dot.addEventListener('click',()=>{if(on){N=null;cal=[];say('Re-centring: look straight at the screen for a second.')}});
-async function startCamera(){
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');
-  btn.querySelector('span').textContent='Starting…';
-  stream=await Promise.race([navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:60}},audio:false}),new Promise((_,j)=>setTimeout(()=>{const e=new Error('timeout');e.name='NotAllowedError';j(e)},6000))]);
-  video=document.createElement('video');video.playsInline=true;video.muted=true;video.srcObject=stream;video.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px';document.body.appendChild(video);await video.play();
-  if(!lm){btn.querySelector('span').textContent='Loading tracker…';
-    /* the short-range face detector: both eyes in a few milliseconds a frame */
-    const {FaceDetector,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/vision_bundle.mjs`);
-    const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/wasm`);
-    const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:d},runningMode:'VIDEO',minDetectionConfidence:.5});
-    try{lm=await FaceDetector.createFromOptions(fs,opts('GPU'))}catch(_){lm=await FaceDetector.createFromOptions(fs,opts('CPU'))}}
-  on=true;baseT=0;bookRest(true);btn.classList.add('on');btn.querySelector('span').textContent='Stop tracking';dot.hidden=false;N=null;cal=[];let last=-1,prev=null;
-  say('Look straight at the screen for a moment while it learns your centre, then move your head or tilt the phone. Tap the small square to re-centre.');
-  fX=OE();fY=OE();
-  const next=cb=>video.requestVideoFrameCallback?video.requestVideoFrameCallback(cb):requestAnimationFrame(cb);
-  const loop=()=>{if(!on||!video)return;const now=performance.now();
-    if(video.readyState>=2){const r=lm.detectForVideo(video,now),d=r.detections&&r.detections[0],k=d&&d.keypoints;
-      if(k&&k.length>=2){const mx=(k[0].x+k[1].x)/2,my=(k[0].y+k[1].y)/2,ipd=Math.hypot(k[0].x-k[1].x,k[0].y-k[1].y);
-        if(!N){cal.push([mx,my,ipd]);if(cal.length>=12){const a=cal.reduce((s,c)=>[s[0]+c[0],s[1]+c[1],s[2]+c[2]],[0,0,0]).map(v=>v/cal.length);N={x:a[0],y:a[1],d:a[2]}}aim(0,0)}
-        else{const near=Math.max(.7,Math.min(1.6,ipd/N.d)),cx=fX((N.x-mx)*3.4*near,now),cy=fY((my-N.y)*3.4*near,now);
-          if(prev){const dcx=cx-prev[0],dcy=cy-prev[1];G.cx+=dcx*G.dx;G.cy+=dcy*G.dy;if(!G.sgx&&Math.abs(G.cx)>.02)G.sgx=Math.sign(G.cx);if(!G.sgy&&Math.abs(G.cy)>.02)G.sgy=Math.sign(G.cy)}
-          G.dx=0;G.dy=0;prev=[cx,cy];aim(cx,cy)}}}
-    next(loop)};next(loop)}
-btn.addEventListener('click',async()=>{if(on||orbit)return stopAll();
-  const motion=askMotion();   /* iOS asks for motion permission only from the tap itself */
-  try{await startCamera();await motion}
-  catch(e){stopAll();say('The camera isn’t available here: Claude’s viewer doesn’t allow it. Showing a slow preview orbit instead. Open this page on your own site for real eye tracking.');startOrbit()}});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&on)stopAll()});
+<script id="live-depth-render">
+/* DEPTH RENDERER (approach B). Public API:
+     DZ.setEye(x, y, z)  eye position relative to the screen centre, in document units (CSS px): +x right, +y down the page, z = distance from the glass.
+                         Only the direction x/z, y/z is used (parallel projection): looking straight on, every object is flat-on wherever it lies on the page.
+     DZ.enable() / DZ.disable() / DZ.on
+   Per frame: for each object near the viewport, one pair of numbers; nothing is written when the quantised value has not changed. */
+(()=>{'use strict';
+const GROUPS=[[".pill.solid", 12], [".at.on", 8], [".at:not(.add):not(.on)", 8], [".seg button.on", 6], [".pill:not(.solid),.rnd,.ico,.mv,.chm,.ar,.vn", 10], [".gh h3,.lower h3,.chlh h3,.refh h3,.hint,button.danger:not(.shi),.pr>summary,.rbox>summary,.chct,.pst", 6], [".ch .cn", 4], [".chex,.bki2,.hero>div:first-child", 10], ["#notes,.pp", 10], [".wall .cell .sl:not(.empty),.chpl,.av", 4]];            /* [selector, height in px] */
+const ALL=GROUPS.map(g=>g[0]).join(','),PAINT=new Set(['#notes,.pp','.wall .cell .sl:not(.empty),.chpl,.av']);
+const root=document.documentElement,REST_DIR=.5,MAXDIR=.75,BOOK_GAIN=.85;
+const DPR=Math.max(1,Math.min(3,Math.round(devicePixelRatio||1))),Q=1/DPR;
+const recs=new WeakMap(),live=new Set();
+let on=false,ex=0,ey=0,bias=REST_DIR,biasT=REST_DIR,bv=0,raf=0,lastX=NaN,lastY=NaN,lastT=0,scanQ=0,book=null,bookA=0,leaving=false;
+const stat={frames:0,writes:0,skipped:0};
+const snap=(v,q)=>Math.round(v/q)*q;
+/* how far the object's own frame is turned on the table (objects are set down at small angles; a wall must grow toward the eye, not toward the object's 'right') */
+function angleOf(el,cache){let a=0,n=el,first=true;
+  while(n&&n!==root){let v=cache.get(n);
+    if(v===undefined||first){const cs=getComputedStyle(n);v=0;
+      if(cs.rotate&&cs.rotate!=='none'){const p=cs.rotate.trim().split(/\s+/);v+=parseFloat(p[p.length-1])||0}
+      if(!first&&cs.transform&&cs.transform!=='none'){const m=/^matrix\(([^,]+),([^,]+)/.exec(cs.transform);if(m)v+=Math.atan2(+m[2],+m[1])*180/Math.PI}
+      if(!first)cache.set(n,v)}
+    a+=v;first=false;n=n.parentElement}
+  return a*Math.PI/180}
+function measure(list){const cache=new Map();for(const el of list){const r=recs.get(el);if(!r)continue;const a=angleOf(el,cache);r.c=Math.cos(a);r.s=Math.sin(a)}}
+function put(el,r,dx,dy){
+  /* eye direction in the object's own frame, times its height; the top goes against the eye */
+  const q=r.paint?Math.max(Q,.5):Q,x=snap(-r.h*(r.c*dx+r.s*dy),q),y=snap(-r.h*(-r.s*dx+r.c*dy),q);
+  if(x===r.x&&y===r.y)return;r.x=x;r.y=y;el.style.setProperty('--dzx',x+'px');el.style.setProperty('--dzy',y+'px');stat.writes++}
+const io=new IntersectionObserver(es=>{const inn=[];
+  for(const e of es){const el=e.target;if(e.isIntersecting){if(!live.has(el)){live.add(el);inn.push(el)}}else if(live.delete(el))el.classList.remove('dzl')}
+  if(inn.length){measure(inn);const dx=ex+bias,dy=ey+bias;for(const el of inn){put(el,recs.get(el),dx,dy);el.classList.add('dzl')}}},{rootMargin:'160px 80px'});
+function scan(){scanQ=0;if(!on)return;
+  document.querySelectorAll(ALL).forEach(el=>{let r=recs.get(el);const g=GROUPS.find(g=>el.matches(g[0]));
+    if(!r){r={h:g[1],paint:PAINT.has(g[0]),c:1,s:0,x:NaN,y:NaN};recs.set(el,r);io.observe(el)}else if(r.h!==g[1]){r.h=g[1];r.paint=PAINT.has(g[0]);r.x=NaN}});
+  for(const el of live)if(!el.isConnected)live.delete(el);
+  measure(live);book=document.querySelector('.bkh2 .bk3d');
+  if(book){const c=book.closest('.bkc');bookA=c?angleOf(c,new Map())+0:0}
+  lastX=NaN;kick()}
+const askScan=()=>{if(on&&!scanQ)scanQ=requestAnimationFrame(scan)};
+function frame(t){raf=0;if(!on)return;
+  /* the change-over between the resting look and head-on is a real move of the eye, sprung, not a swap */
+  let more=false;if(bias!==biasT){const dt=Math.min(.05,(t-lastT)/1000||.016),k=170,c=26;bv+=(k*(biasT-bias)-c*bv)*dt;bias+=bv*dt;
+    if(Math.abs(biasT-bias)<.002&&Math.abs(bv)<.02){bias=biasT;bv=0}else more=true}
+  lastT=t;const dx=ex+bias,dy=ey+bias;stat.frames++;
+  if(dx!==lastX||dy!==lastY){lastX=dx;lastY=dy;
+    for(const el of live)put(el,recs.get(el),dx,dy);
+    if(book&&book.isConnected){const c=Math.cos(bookA),s=Math.sin(bookA),bx=-(c*dx+s*dy)*BOOK_GAIN,by=-(-s*dx+c*dy)*BOOK_GAIN,kx=snap(bx,.004),ky=snap(by,.004);
+      if(kx!==book._kx||ky!==book._ky){book._kx=kx;book._ky=ky;book.style.setProperty('--bkx',kx);book.style.setProperty('--bky',ky)}}}
+  else stat.skipped++;
+  if(leaving&&!more){leaving=false;finish();return}
+  if(more)raf=requestAnimationFrame(frame)}
+const kick=()=>{if(on&&!raf)raf=requestAnimationFrame(frame)};
+function setEye(x,y,z){z=Math.max(1,+z||1);let a=x/z,b=y/z;if(!(a===a&&b===b))return;const m=Math.hypot(a,b);if(m>MAXDIR){a*=MAXDIR/m;b*=MAXDIR/m}
+  if(a===ex&&b===ey)return;ex=a;ey=b;kick()}
+const mo=new MutationObserver(askScan);
+function enable(){if(on&&!leaving)return;leaving=false;if(!on){on=true;bias=REST_DIR;bv=0;lastX=NaN;lastT=performance.now();
+    scan();   /* register, then place everything in view at the resting direction before the look is swapped: nothing jumps */
+    const inView=[];document.querySelectorAll(ALL).forEach(el=>{const b=el.getBoundingClientRect();if(b.bottom>-200&&b.top<innerHeight+200&&b.width){inView.push(el);live.add(el)}});
+    measure(inView);for(const el of inView){put(el,recs.get(el),bias,bias);el.classList.add('dzl')}
+    const b0=document.querySelector('.bkh2 .bk3d');if(b0){b0.classList.add('dzt');setTimeout(()=>b0.classList.remove('dzt'),420)}   /* the book turns from its resting pose into the view, it is not swapped */
+    root.classList.add('dz');document.querySelectorAll('.bktilt').forEach(b=>b.remove());
+    mo.observe(document.body,{childList:true,subtree:true});addEventListener('click',later,true);addEventListener('pointerup',later,true)}
+  biasT=0;kick()}
+const later=()=>{setTimeout(askScan,60);setTimeout(askScan,600)};
+function finish(){on=false;const b0=document.querySelector('.bkh2 .bk3d');if(b0){b0.classList.add('tween');setTimeout(()=>b0.classList.remove('tween'),800)}root.classList.remove('dz');mo.disconnect();removeEventListener('click',later,true);removeEventListener('pointerup',later,true);
+  for(const el of live)el.classList.remove('dzl');live.clear();io.disconnect();document.querySelectorAll(ALL).forEach(el=>recs.delete(el))}
+function disable(){if(!on||leaving)return;leaving=true;ex=0;ey=0;biasT=REST_DIR;kick()}
+window.DZ={setEye,enable,disable,get on(){return on&&!leaving},stat,get live(){return live.size}};
+window.setEye=setEye;
+})();
+
 </script>
+<script type="module" src="./eye-ui.js"></script>
 
 </body>
 </html>
