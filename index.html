@@ -3223,41 +3223,62 @@ html body .bkh2 .bkc .bkstage{transform:perspective(620px) rotateY(calc(var(--hx
 <div class="eyeNote" id="eyeNote" hidden></div>
 <div class="eyeDot" id="eyeDot" hidden aria-hidden="true"><b></b></div>
 <script type="module" id="live-depth-js">
-/* Head-coupled perspective. The front camera finds your eyes on this phone (nothing is shown, stored or sent);
-   their position moves the scene as if the screen were a window onto a table a few centimetres behind it. */
-const V='0.10.21',btn=document.getElementById('eyeBtn'),note=document.getElementById('eyeNote'),dot=document.getElementById('eyeDot'),dotB=dot.querySelector('b'),R=document.body.style;
-let stream=null,video=null,lm=null,on=false,orbit=0,sx=0,sy=0,tx=0,ty=0,raf=0;
-const say=t=>{note.textContent=t;note.hidden=!t;clearTimeout(say.t);if(t)say.t=setTimeout(()=>note.hidden=true,6000)};
+/* Head-coupled perspective, camera + gyroscope fused.
+   Camera: where your eyes are relative to the screen (true, ~30 fps, slightly late).
+   Gyroscope: how fast the phone is turning (instant, ~100 Hz, drifts). The gyro moves the view at once; each camera frame pulls it to the truth.
+   Neutral (straight on) is learned from your first second of tracking: there the scene is flat-on and no side walls show.
+   Nothing is shown, stored or sent. */
+const V='0.10.21',btn=document.getElementById('eyeBtn'),note=document.getElementById('eyeNote'),dot=document.getElementById('eyeDot'),dotB=dot.querySelector('b'),H=document.documentElement.style,K=1.6;
+let stream=null,video=null,lm=null,on=false,orbit=0,sx=0,sy=0,tx=0,ty=0,base=1,baseT=1,raf=0;
+const say=t=>{note.textContent=t;note.hidden=!t;clearTimeout(say.t);if(t)say.t=setTimeout(()=>note.hidden=true,7000)};
 const clamp=(v,m)=>Math.max(-m,Math.min(m,v));
-const H=document.documentElement.style,K=1.6;
-function paint(){raf=0;sx+=(tx-sx)*.35;sy+=(ty-sy)*.35;H.setProperty('--hx',sx.toFixed(3));H.setProperty('--hy',sy.toFixed(3));H.setProperty('--px',(sx*K).toFixed(3));H.setProperty('--py',(sy*K).toFixed(3));H.setProperty('--vx',(1+sx*K).toFixed(3));H.setProperty('--vy',(1+sy*K).toFixed(3));
-  dotB.style.left=(50+sx*40)+'%';dotB.style.top=(50+sy*40)+'%';if(Math.abs(tx-sx)>.002||Math.abs(ty-sy)>.002)raf=requestAnimationFrame(paint)}
-const aim=(x,y)=>{tx=clamp(x,1.2);ty=clamp(y,1.2);if(!raf)raf=requestAnimationFrame(paint)};
-function startOrbit(){orbit=1;btn.classList.add('on');btn.querySelector('span').textContent='Stop preview';dot.hidden=false;const t0=performance.now();
-  const go=n=>{if(!orbit)return;const t=(n-t0)/1000;aim(Math.sin(t*.8)*.9,Math.sin(t*1.1)*.5);requestAnimationFrame(go)};requestAnimationFrame(go)}
+const bookRest=flat=>{try{if(!bookRest.o)bookRest.o={y:REST.y,x:REST.x};REST.y=flat?0:bookRest.o.y;REST.x=flat?0:bookRest.o.x;if(typeof bookWake==='function')bookWake()}catch(_){}};
+function paint(){raf=0;sx+=(tx-sx)*.5;sy+=(ty-sy)*.5;base+=(baseT-base)*.12;
+  H.setProperty('--hx',sx.toFixed(3));H.setProperty('--hy',sy.toFixed(3));H.setProperty('--px',(sx*K).toFixed(3));H.setProperty('--py',(sy*K).toFixed(3));
+  H.setProperty('--vx',(base+sx*K).toFixed(3));H.setProperty('--vy',(base+sy*K).toFixed(3));
+  dotB.style.left=(50+sx*40)+'%';dotB.style.top=(50+sy*40)+'%';
+  if(Math.abs(tx-sx)>.001||Math.abs(ty-sy)>.001||Math.abs(baseT-base)>.002)raf=requestAnimationFrame(paint)}
+const kick=()=>{if(!raf)raf=requestAnimationFrame(paint)};
+const aim=(x,y)=>{tx=clamp(x,1.2);ty=clamp(y,1.2);kick()};
+/* ---- gyroscope: integrates turning between camera frames; its direction per axis is learned against the camera ---- */
+const G={on:false,last:0,dx:0,dy:0,cx:0,cy:0,sgx:0,sgy:0,DEG:22};
+function onMotion(e){const r=e.rotationRate;if(!r||!(on||orbit===2))return;const n=performance.now(),dt=G.last?Math.min(.05,(n-G.last)/1000):0;G.last=n;if(!dt)return;
+  const gx=(r.beta||0)*dt/G.DEG,gy=(r.alpha||0)*dt/G.DEG;   /* turning about the phone's long axis moves you left/right; about its short axis, up/down */
+  G.dx+=gx;G.dy+=gy;if(G.sgx)tx=clamp(tx+G.sgx*gx,1.2);if(G.sgy)ty=clamp(ty+G.sgy*gy,1.2);if(G.sgx||G.sgy)kick()}
+async function askMotion(){try{const DM=window.DeviceMotionEvent;if(DM&&typeof DM.requestPermission==='function'){if(await DM.requestPermission()!=='granted')return}if(!G.on){addEventListener('devicemotion',onMotion);G.on=true}}catch(_){}}
+function startOrbit(){orbit=1;baseT=0;bookRest(true);btn.classList.add('on');btn.querySelector('span').textContent='Stop preview';dot.hidden=false;const t0=performance.now();
+  const go=n=>{if(!orbit)return;const t=(n-t0)/1000,f=Math.min(1,t/1.5);aim(Math.sin(t*.8)*.9*f,Math.sin(t*1.1)*.5*f);requestAnimationFrame(go)};requestAnimationFrame(go)}
 function stopAll(){orbit=0;on=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(video){video.srcObject=null;video.remove();video=null}
-  btn.classList.remove('on');btn.querySelector('span').textContent='Track my eyes';dot.hidden=true;aim(0,0)}
+  btn.classList.remove('on');btn.querySelector('span').textContent='Track my eyes';dot.hidden=true;baseT=1;bookRest(false);aim(0,0)}
+let N=null,cal=[];   /* neutral eye position, learned */
+dot.addEventListener('click',()=>{if(on){N=null;cal=[];say('Re-centring: look straight at the screen for a second.')}});
 async function startCamera(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');
   btn.querySelector('span').textContent='Starting…';
-  stream=await Promise.race([navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}),new Promise((_,j)=>setTimeout(()=>{const e=new Error('timeout');e.name='NotAllowedError';j(e)},4000))]);
+  stream=await Promise.race([navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}),new Promise((_,j)=>setTimeout(()=>{const e=new Error('timeout');e.name='NotAllowedError';j(e)},6000))]);
   video=document.createElement('video');video.playsInline=true;video.muted=true;video.srcObject=stream;video.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px';document.body.appendChild(video);await video.play();
   if(!lm){btn.querySelector('span').textContent='Loading tracker…';
     const {FaceLandmarker,FilesetResolver}=await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/vision_bundle.mjs`);
     const fs=await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${V}/wasm`);
     const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:d},runningMode:'VIDEO',numFaces:1});
     try{lm=await FaceLandmarker.createFromOptions(fs,opts('GPU'))}catch(_){lm=await FaceLandmarker.createFromOptions(fs,opts('CPU'))}}
-  on=true;btn.classList.add('on');btn.querySelector('span').textContent='Stop tracking';dot.hidden=false;let ref=0,last=-1;
+  on=true;baseT=0;bookRest(true);btn.classList.add('on');btn.querySelector('span').textContent='Stop tracking';dot.hidden=false;N=null;cal=[];let last=-1,prev=null;
+  say('Look straight at the screen for a second while it learns your centre, then move your head or tilt the phone. Tap the small square to re-centre.');
   const loop=()=>{if(!on||!video)return;const now=performance.now();
     if(video.currentTime!==last&&video.readyState>=2){last=video.currentTime;const r=lm.detectForVideo(video,now),f=r.faceLandmarks&&r.faceLandmarks[0];
-      if(f){const L=f[468]||f[33],Rr=f[473]||f[263],mx=(L.x+Rr.x)/2,my=(L.y+Rr.y)/2,ipd=Math.hypot(L.x-Rr.x,L.y-Rr.y);if(!ref)ref=ipd;
-        const near=Math.max(.7,Math.min(1.6,ipd/ref));   /* closer to the screen, the stronger the parallax */
-        aim((.5-mx)*3.2*near,(my-.42)*3.2*near)}}
+      if(f){const L=f[468]||f[33],Rr=f[473]||f[263],mx=(L.x+Rr.x)/2,my=(L.y+Rr.y)/2,ipd=Math.hypot(L.x-Rr.x,L.y-Rr.y);
+        if(!N){cal.push([mx,my,ipd]);if(cal.length>=20){const a=cal.reduce((s,c)=>[s[0]+c[0],s[1]+c[1],s[2]+c[2]],[0,0,0]).map(v=>v/cal.length);N={x:a[0],y:a[1],d:a[2]}}aim(0,0)}
+        else{const near=Math.max(.7,Math.min(1.6,ipd/N.d)),cx=(N.x-mx)*3.4*near,cy=(my-N.y)*3.4*near;
+          /* learn which way the gyroscope turns relative to what the camera sees */
+          if(prev){const dcx=cx-prev[0],dcy=cy-prev[1];G.cx+=dcx*G.dx;G.cy+=dcy*G.dy;if(!G.sgx&&Math.abs(G.cx)>.02)G.sgx=Math.sign(G.cx);if(!G.sgy&&Math.abs(G.cy)>.02)G.sgy=Math.sign(G.cy)}
+          G.dx=0;G.dy=0;prev=[cx,cy];
+          /* the camera is the truth: pull the gyro-led estimate to it */
+          tx=clamp(tx+(cx-tx)*.55,1.2);ty=clamp(ty+(cy-ty)*.55,1.2);kick()}}}
     requestAnimationFrame(loop)};requestAnimationFrame(loop)}
 btn.addEventListener('click',async()=>{if(on||orbit)return stopAll();
-  try{await startCamera();say('Move your head slowly. The table sits behind the glass; the book stands higher than the table.')}
-  catch(e){stopAll();
-    say('The camera isn’t available here: Claude’s viewer doesn’t allow it. Showing a slow preview orbit instead. Open this page on your own site for real eye tracking.');startOrbit()}});
+  const motion=askMotion();   /* iOS asks for motion permission only from the tap itself */
+  try{await startCamera();await motion}
+  catch(e){stopAll();say('The camera isn’t available here: Claude’s viewer doesn’t allow it. Showing a slow preview orbit instead. Open this page on your own site for real eye tracking.');startOrbit()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&on)stopAll()});
 </script>
 
