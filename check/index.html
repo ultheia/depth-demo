@@ -69,7 +69,7 @@ const FOV = 72, F = (Math.max(VW, VH) / 2) / Math.tan(FOV * D2R / 2);           
 const SCREEN = [65.1, 141.0], CAM = [0, SCREEN[1] / 2 - 5], IPD = 63;
 const EL = [264, 227.3], ER = [382, 221.0];                                        // pupil centres in face.jpg, marked by hand (±2 px)
 const MID = [(EL[0] + ER[0]) / 2, (EL[1] + ER[1]) / 2], IPD_SRC = Math.hypot(ER[0] - EL[0], ER[1] - EL[1]);
-const face = new Image(); face.src = './face.jpg'; await face.decode();
+const face = new Image(); face.src = './face.jpg'; try { await face.decode(); } catch (_) { /* synthetic tests need the test face; the live camera readout does not */ }
 const bg = document.createElement('canvas'); bg.width = VW; bg.height = VH;
 { const b = bg.getContext('2d'), g = b.createLinearGradient(0, 0, VW, VH); g.addColorStop(0, '#6d7680'); g.addColorStop(1, '#3f4348'); b.fillStyle = g; b.fillRect(0, 0, VW, VH);
   b.fillStyle = '#8a8f7a'; b.fillRect(20, 30, 90, 140); b.fillStyle = '#2c3138'; b.fillRect(250, 300, 110, 180); b.fillStyle = '#a39a86'; b.fillRect(200, 40, 120, 60); }
